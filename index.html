@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- Home 28-11-26-->
+<!-- Home 05-12-26-->
 <html lang="en-IN" dir="ltr">
     <head>
         <meta charset="UTF-8" />
@@ -962,12 +962,8 @@
                     color: var(--aqua-300);
                 }
 
-                #products,
-                #faq,
-                #contact {
-                    content-visibility: auto;
-                    contain-intrinsic-size: auto 1000px;
-                }
+                /* SCROLL-FIX: content-visibility:auto removed from #products/#faq/#contact -
+                   sections rendered blank / jumped while scrolling (seen in Chrome 158 test). */
             }
 
             /* ---------------------------------------------------------- components */
@@ -1401,7 +1397,8 @@
                 .aurora-orb {
                     position: absolute;
                     border-radius: 50%;
-                    filter: blur(80px);
+                    /* PERF: gradient instead of filter: blur(80px) - no per-frame re-blur */
+                    background: radial-gradient(closest-side, var(--orb-c), transparent);
                     opacity: 0.55;
                     animation: aurora-drift 22s ease-in-out infinite alternate;
                 }
@@ -1410,14 +1407,14 @@
                     height: 520px;
                     top: -180px;
                     left: -120px;
-                    background: var(--brand-600);
+                    --orb-c: var(--brand-600);
                 }
                 .orb-2 {
                     width: 420px;
                     height: 420px;
                     top: 10%;
                     right: -120px;
-                    background: var(--aqua-500);
+                    --orb-c: var(--aqua-500);
                     opacity: 0.4;
                     animation-delay: -7s;
                 }
@@ -1426,7 +1423,7 @@
                     height: 360px;
                     bottom: -180px;
                     left: 40%;
-                    background: var(--amber-500);
+                    --orb-c: var(--amber-500);
                     opacity: 0.22;
                     animation-delay: -14s;
                 }
@@ -2288,7 +2285,7 @@
                 /* Scroll-driven reveal (class added by JS when supported) */
                 /* Scroll-driven animations follow scroll position, not time, so the global
                    reduced-motion duration override doesn't stop them — gate them explicitly. */
-                @supports (animation-timeline: view()) {
+                @supports (animation-timeline: view()) and (scroll-fix: disabled) {
                     @media (prefers-reduced-motion: no-preference) {
                         .scroll-reveal {
                             animation: reveal linear both;
@@ -3949,7 +3946,7 @@
             }
 
             /* --------------------------------------------------------------- market
-               Storefront polish (Nov 2026): announcement bar, trust strip, category
+               Storefront (Nov 2026): announcement bar, trust strip, category
                chips, product badges, mobile action bar. Delete block to revert.
                ---------------------------------------------------------------------- */
             @layer market {
@@ -4300,7 +4297,7 @@
             }
 
             @layer y2027 {
-                /* ---------------------------------------------------- typography polish */
+                /* ---------------------------------------------------- typography */
                 h1,
                 h2,
                 h3,
@@ -5029,7 +5026,7 @@
                 }
 
                 /* ---------------------------------------------------- scroll-driven reveals */
-                @supports (animation-timeline: view()) {
+                @supports (animation-timeline: view()) and (scroll-fix: disabled) {
                     @media (prefers-reduced-motion: no-preference) {
                         .y-reveal {
                             animation: y-rise linear both;
@@ -5410,13 +5407,738 @@
                     font-size: 15px;
                 }
             }
+
+            /* ---------- Performance: all devices ----------
+               Backdrop blur on elements sitting over the animated hero (re-blurred every
+               frame) or repeated on every product card cost far more than they add. */
+            .hero-chip,
+            .hero-stats div,
+            .btn-glass,
+            .product-badge,
+            .qv-btn {
+                -webkit-backdrop-filter: none;
+                backdrop-filter: none;
+            }
+
+            /* ---------- Performance: phones / touch devices ----------
+               Animated blur orbs + backdrop-filter repaint every frame and make low-end
+               phones hang. Desktop keeps the full effects; here they become static/solid. */
+            @media (max-width: 768px), (pointer: coarse) {
+                .aurora-orb {
+                    animation: none;
+                }
+                .hero::after {
+                    animation: none;
+                }
+                .site-header,
+                .mobile-actionbar,
+                .hero-stats div,
+                .btn-glass,
+                .product-badge,
+                .qv-btn,
+                .y-dialog::backdrop {
+                    -webkit-backdrop-filter: none;
+                    backdrop-filter: none;
+                }
+                /* Without blur, keep bars near-solid so text stays readable */
+                .site-header,
+                .site-header.scrolled,
+                .mobile-actionbar {
+                    background: oklch(1 0 0 / 0.97);
+                }
+                :root[data-theme="dark"] .site-header,
+                :root[data-theme="dark"] .site-header.scrolled,
+                :root[data-theme="dark"] .mobile-actionbar {
+                    background: oklch(0.17 0.028 262 / 0.97);
+                }
+
+                /* iOS-CRASH-FIX: iPhone WebKit (Safari and Chrome on iOS) kills the tab
+                   ("A problem repeatedly occurred" / "Can't open this page" / auto-reload)
+                   when GPU memory runs out. A full-screen backdrop blur behind the
+                   add-to-cart / enquiry dialogs, plus filter layers on every product image,
+                   are the likely trigger on 3 GB devices such as the iPhone XR. */
+                dialog.sc-modal::backdrop,
+                .hero-chip,
+                .pdf-flyer {
+                    -webkit-backdrop-filter: none;
+                    backdrop-filter: none;
+                }
+                dialog.sc-modal::backdrop,
+                .y-dialog::backdrop {
+                    background: oklch(0.2 0.06 262 / 0.7);
+                }
+                .product-image,
+                .qv-media img,
+                .pdf-flyer {
+                    filter: none;
+                }
+                /* Infinite decorative loops keep layers repainting while scrolling */
+                .hero-chip-dot::after,
+                .hero-scroll-mouse span,
+                .ai-assistant-btn-ring {
+                    animation: none;
+                }
+
+                /* iOS-SCROLL-CRASH-FIX: the tab was killed while scrolling (not only when a
+                   dialog opened). These are the layers that stay alive during a scroll. */
+
+                /* 1. Every product card had transform: perspective() rotateX() rotateY().
+                      A 3D transform makes WebKit keep each card as its own GPU layer for good,
+                      even at 0deg, and no tilt script sets --rx/--ry anyway. */
+                .product-card {
+                    transform: none;
+                    transition:
+                        box-shadow var(--dur) var(--ease-out),
+                        border-color var(--dur);
+                }
+                /* Hover-only cursor spotlight: no cursor on a phone */
+                .product-spotlight {
+                    display: none;
+                }
+                /* iOS keeps :hover "stuck" on the last card tapped while scrolling, which
+                   left a scaled image and a large blurred shadow layer behind. */
+                .product-card:hover .product-image {
+                    scale: none;
+                }
+                .product-card:hover,
+                .feature-card:not(.is-hero):hover {
+                    box-shadow:
+                        inset 0 1px 0 var(--highlight),
+                        var(--shadow-sm);
+                }
+
+                /* 2. Skeleton pulse runs forever on any card whose photo is slow or never
+                      fires "load", repainting each card as it scrolls into view. */
+                .product-image-container::before {
+                    animation: none;
+                }
+
+                /* 3. Full-hero mask-image needs an extra off-screen buffer the size of the hero. */
+                .hero-grid {
+                    display: none;
+                }
+
+                /* 4. CSS scroll-timeline progress bar: drive it from the existing passive,
+                      rAF-throttled JS fallback instead (initScrollEffects detects
+                      animation-name "none" and switches over automatically). */
+                .scroll-progress {
+                    animation: none;
+                    scale: none;
+                    transform: scaleX(0);
+                }
+            }
+
+            /* ---------- Performance: desktop Chrome / Safari too ----------
+               The fixes above were phone-only, so desktop still re-blurred the sticky header
+               on every scroll frame, ran 6 never-ending animations and kept a 3D GPU layer
+               + drop-shadow filter on every product card. Same look, far less repainting. */
+            /* 1. Frosted-glass blur behind the sticky header / dialogs: near-solid instead */
+            .site-header,
+            .mobile-actionbar,
+            .hero-chip,
+            .pdf-flyer,
+            dialog.sc-modal::backdrop,
+            .y-dialog::backdrop {
+                -webkit-backdrop-filter: none;
+                backdrop-filter: none;
+            }
+            .site-header,
+            .site-header.scrolled,
+            .mobile-actionbar {
+                background: oklch(1 0 0 / 0.97);
+            }
+            :root[data-theme="dark"] .site-header,
+            :root[data-theme="dark"] .site-header.scrolled,
+            :root[data-theme="dark"] .mobile-actionbar {
+                background: oklch(0.17 0.028 262 / 0.97);
+            }
+            dialog.sc-modal::backdrop,
+            .y-dialog::backdrop {
+                background: oklch(0.2 0.06 262 / 0.7);
+            }
+            /* 2. Infinite decorative animations (hero orbs, gloss sweep, pulses, skeleton) */
+            .aurora-orb,
+            .hero::after,
+            .hero-chip-dot::after,
+            .hero-scroll-mouse span,
+            .ai-assistant-btn-ring,
+            .product-image-container::before {
+                animation: none;
+            }
+            /* 3. Product cards: no permanent 3D layer, no per-image drop-shadow filter.
+                  Hover border/shadow glow is kept. */
+            .product-card {
+                transform: none;
+                transition:
+                    box-shadow var(--dur) var(--ease-out),
+                    border-color var(--dur);
+            }
+            .product-image,
+            .qv-media img {
+                filter: none;
+            }
+            /* iOS-CRASH-FIX: no full-page snapshot transitions on phones */
+            @media (max-width: 768px), (pointer: coarse) {
+                @view-transition {
+                    navigation: none;
+                }
+            }
+
+            /* =====================================================================
+               Device showcase ("Order from any device") — laptop, tablet, phone and
+               printed catalogue drawn in CSS. Everything inside .dv-stage is sized in
+               `em`, and the stage's font-size follows its container width, so the
+               whole composition scales as one picture (1em = 10px at 1100px wide).
+               ===================================================================== */
+            @layer components {
+                .showcase {
+                    overflow: hidden;
+                    isolation: isolate;
+                }
+                .dv-wrap {
+                    container-type: inline-size;
+                    max-width: 1100px;
+                    margin-inline: auto;
+                }
+                .dv-stage {
+                    position: relative;
+                    font-size: calc(100cqi / 110);
+                    width: 110em;
+                    height: 64em;
+                    line-height: 1.35;
+                    font-family: var(--font-sans);
+                    color: var(--ink-900);
+                }
+                /* Decorative background shapes */
+                .dv-blob {
+                    position: absolute;
+                    border-radius: 50%;
+                    z-index: 0;
+                    filter: saturate(1.1);
+                }
+                .dv-blob.b1 {
+                    width: 46em;
+                    height: 46em;
+                    left: -6em;
+                    top: 4em;
+                    background: radial-gradient(circle at 35% 35%, var(--amber-300), var(--amber-500));
+                    opacity: 0.85;
+                }
+                .dv-blob.b2 {
+                    width: 30em;
+                    height: 30em;
+                    right: -2em;
+                    top: -4em;
+                    background: var(--grad-brand);
+                    opacity: 0.9;
+                }
+                .dv-blob.b3 {
+                    width: 22em;
+                    height: 22em;
+                    right: 18em;
+                    bottom: -6em;
+                    border: 0.3em solid var(--brand-200);
+                    background: none;
+                }
+                .dv-stage > :not(.dv-blob) {
+                    position: absolute;
+                    z-index: 1;
+                }
+
+                /* ---------- Shared mini-site pieces ---------- */
+                .dv-screen {
+                    position: absolute;
+                    overflow: hidden;
+                    background: #fff;
+                    color: var(--ink-900);
+                }
+                .dv-screen img {
+                    display: block;
+                    max-width: none;
+                }
+                .dv-logo {
+                    display: flex;
+                    align-items: center;
+                    gap: 0.6em;
+                    font-family: var(--font-display);
+                    font-weight: 800;
+                    letter-spacing: -0.02em;
+                    white-space: nowrap;
+                }
+                .dv-logo img {
+                    width: 2.6em;
+                    height: 2.6em;
+                    border-radius: 0.6em;
+                    object-fit: contain;
+                    background: #fff;
+                }
+                .dv-logo small {
+                    display: block;
+                    font-family: var(--font-sans);
+                    font-weight: 600;
+                    font-size: 0.62em;
+                    color: var(--ink-500);
+                    letter-spacing: 0;
+                }
+                .dv-pill {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 0.4em;
+                    padding: 0.35em 0.9em;
+                    border-radius: 99em;
+                    font-weight: 700;
+                    white-space: nowrap;
+                }
+                .dv-pill.is-brand {
+                    background: var(--grad-brand);
+                    color: #fff;
+                }
+                .dv-pill.is-wa {
+                    background: var(--wa-500);
+                    color: #fff;
+                }
+                .dv-pill.is-ghost {
+                    background: oklch(1 0 0 / 0.16);
+                    color: #fff;
+                    border: 0.1em solid oklch(1 0 0 / 0.3);
+                }
+                .dv-thumb {
+                    background: linear-gradient(160deg, var(--brand-50), var(--ink-100));
+                    display: grid;
+                    place-items: center;
+                    overflow: hidden;
+                }
+                .dv-thumb img {
+                    width: 82%;
+                    height: 82%;
+                    object-fit: contain;
+                }
+                .dv-tag {
+                    display: inline-block;
+                    padding: 0.2em 0.6em;
+                    border-radius: 0.3em;
+                    background: var(--amber-500);
+                    color: var(--ink-950);
+                    font-weight: 800;
+                    text-transform: uppercase;
+                    letter-spacing: 0.06em;
+                }
+
+                /* ---------- Printed catalogue (back left) ---------- */
+                .dv-catalogue {
+                    left: 0;
+                    top: 9em;
+                    width: 22em;
+                    height: 30em;
+                    border-radius: 0.4em;
+                    background: var(--grad-ink);
+                    color: #fff;
+                    padding: 2em 1.8em;
+                    box-shadow: var(--shadow-lg);
+                    transform: rotate(-6deg);
+                    overflow: hidden;
+                }
+                .dv-catalogue .dv-logo {
+                    font-size: 1.3em;
+                }
+                .dv-catalogue .dv-logo small {
+                    color: var(--aqua-300);
+                }
+                .dv-catalogue h3 {
+                    margin: 2.6em 0 0;
+                    font-size: 2.8em;
+                    line-height: 1;
+                    color: #fff;
+                }
+                .dv-catalogue h3 span {
+                    color: var(--amber-300);
+                }
+                .dv-catalogue p {
+                    margin: 1em 0 0;
+                    font-size: 1.2em;
+                    opacity: 0.85;
+                }
+                .dv-catalogue .dv-thumb {
+                    position: absolute;
+                    right: -2em;
+                    bottom: -2em;
+                    width: 15em;
+                    height: 15em;
+                    border-radius: 50%;
+                    background: oklch(1 0 0 / 0.12);
+                }
+
+                /* ---------- Laptop (centre) ---------- */
+                .dv-laptop {
+                    left: 15em;
+                    top: 1em;
+                    width: 72em;
+                }
+                .dv-laptop-lid {
+                    position: relative;
+                    height: 45em;
+                    background: #111827;
+                    border-radius: 2em 2em 0 0;
+                    padding: 1.8em 1.8em 2.2em;
+                    box-shadow:
+                        0 0 0 0.25em #374151 inset,
+                        var(--shadow-lg);
+                }
+                .dv-laptop-lid::before {
+                    /* camera */
+                    content: "";
+                    position: absolute;
+                    top: 0.7em;
+                    left: 50%;
+                    width: 0.6em;
+                    height: 0.6em;
+                    margin-left: -0.3em;
+                    border-radius: 50%;
+                    background: #374151;
+                }
+                .dv-laptop .dv-screen {
+                    inset: 1.8em 1.8em 2.2em;
+                    border-radius: 0.4em;
+                    display: flex;
+                    flex-direction: column;
+                }
+                .dv-laptop-base {
+                    position: relative;
+                    height: 2.4em;
+                    margin-inline: -5em;
+                    background: linear-gradient(#d1d5db, #9ca3af);
+                    border-radius: 0 0 2.4em 2.4em;
+                    box-shadow: 0 1.6em 2.4em -1em oklch(0.2 0.03 262 / 0.45);
+                }
+                .dv-laptop-base::before {
+                    content: "";
+                    position: absolute;
+                    top: 0;
+                    left: 50%;
+                    width: 12em;
+                    height: 0.9em;
+                    margin-left: -6em;
+                    border-radius: 0 0 1em 1em;
+                    background: #9ca3af;
+                }
+                .dv-site-top {
+                    display: flex;
+                    justify-content: flex-end;
+                    gap: 1.6em;
+                    padding: 0.5em 2em;
+                    background: var(--ink-900);
+                    color: oklch(1 0 0 / 0.75);
+                    font-size: 0.85em;
+                    font-weight: 600;
+                }
+                .dv-site-head {
+                    display: flex;
+                    align-items: center;
+                    justify-content: space-between;
+                    padding: 1em 2em;
+                    border-bottom: 0.1em solid var(--ink-200);
+                    font-size: 1.05em;
+                }
+                .dv-site-nav {
+                    display: flex;
+                    gap: 1.6em;
+                    font-weight: 600;
+                    color: var(--ink-600);
+                    font-size: 0.95em;
+                }
+                .dv-site-hero {
+                    display: grid;
+                    grid-template-columns: 1.25fr 1fr;
+                    gap: 2em;
+                    align-items: center;
+                    padding: 2.4em 2em;
+                    background: var(--grad-ink);
+                    color: #fff;
+                }
+                .dv-site-hero h4 {
+                    margin: 0.6em 0 0;
+                    font-size: 2.6em;
+                    line-height: 1.05;
+                    color: #fff;
+                }
+                .dv-site-hero h4 span {
+                    color: var(--aqua-300);
+                }
+                .dv-site-hero p {
+                    margin: 0.8em 0 1.2em;
+                    font-size: 1.05em;
+                    opacity: 0.85;
+                }
+                .dv-site-hero .dv-actions {
+                    display: flex;
+                    gap: 0.8em;
+                    font-size: 1em;
+                }
+                .dv-hero-art {
+                    position: relative;
+                    height: 15em;
+                }
+                .dv-hero-art .dv-thumb {
+                    position: absolute;
+                    border-radius: 1.2em;
+                    background: oklch(1 0 0 / 0.12);
+                    border: 0.1em solid oklch(1 0 0 / 0.2);
+                }
+                .dv-hero-art .dv-thumb:nth-child(1) {
+                    inset: 0 30% 0 0;
+                }
+                .dv-hero-art .dv-thumb:nth-child(2) {
+                    width: 45%;
+                    height: 65%;
+                    right: 0;
+                    bottom: -0.6em;
+                    background: #fff;
+                }
+                .dv-site-grid {
+                    display: grid;
+                    grid-template-columns: repeat(4, 1fr);
+                    gap: 1.2em;
+                    padding: 1.8em 2em;
+                    flex: 1;
+                    background: var(--ink-50);
+                }
+                .dv-card {
+                    background: #fff;
+                    border-radius: 0.9em;
+                    box-shadow: var(--shadow-sm);
+                    overflow: hidden;
+                    font-size: 0.95em;
+                }
+                .dv-card .dv-thumb {
+                    height: 7.5em;
+                }
+                .dv-card b {
+                    display: block;
+                    padding: 0.7em 0.9em 0.2em;
+                }
+                .dv-card small {
+                    display: block;
+                    padding: 0 0.9em 0.8em;
+                    color: var(--ink-500);
+                }
+
+                /* ---------- Tablet (front right) ---------- */
+                .dv-tablet {
+                    right: 0;
+                    top: 12em;
+                    width: 34em;
+                    height: 47em;
+                    background: #1f2937;
+                    border-radius: 2.6em;
+                    padding: 1.6em;
+                    box-shadow:
+                        0 0 0 0.3em #4b5563 inset,
+                        var(--shadow-lg);
+                    animation: dv-float 7s ease-in-out infinite;
+                }
+                .dv-tablet .dv-screen {
+                    inset: 1.6em;
+                    border-radius: 1.2em;
+                    padding: 2em 2.2em;
+                    text-align: center;
+                }
+                .dv-tablet .dv-logo {
+                    justify-content: center;
+                    font-size: 1.7em;
+                }
+                .dv-tablet-nav {
+                    display: flex;
+                    justify-content: center;
+                    gap: 1.4em;
+                    margin: 1em 0 1.4em;
+                    padding-bottom: 1em;
+                    border-bottom: 0.15em solid var(--amber-500);
+                    font-size: 0.85em;
+                    font-weight: 700;
+                    color: var(--ink-500);
+                    text-transform: uppercase;
+                    letter-spacing: 0.06em;
+                }
+                .dv-tablet .dv-feature {
+                    height: 14em;
+                    border-radius: 0.6em;
+                }
+                .dv-tablet .dv-tag {
+                    margin-top: 1.4em;
+                    font-size: 0.8em;
+                }
+                .dv-tablet h4 {
+                    margin: 0.5em 0 0;
+                    font-size: 1.9em;
+                    line-height: 1.15;
+                }
+                .dv-tablet p {
+                    margin: 0.6em 0 0;
+                    font-size: 1.05em;
+                    color: var(--ink-600);
+                }
+                .dv-tablet-banner {
+                    display: flex;
+                    align-items: center;
+                    justify-content: space-between;
+                    gap: 1em;
+                    margin-top: 1.6em;
+                    padding: 1.1em 1.4em;
+                    border-radius: 0.6em;
+                    background: var(--grad-ink);
+                    color: #fff;
+                    text-align: left;
+                    font-weight: 700;
+                    font-size: 1.05em;
+                }
+                .dv-tablet-banner small {
+                    display: block;
+                    font-weight: 500;
+                    opacity: 0.8;
+                }
+
+                /* ---------- Phone (front left) ---------- */
+                .dv-phone {
+                    left: 9em;
+                    top: 22em;
+                    width: 21em;
+                    height: 41em;
+                    background: #111827;
+                    border-radius: 3.2em;
+                    padding: 1.1em;
+                    box-shadow:
+                        0 0 0 0.3em #374151 inset,
+                        var(--shadow-lg);
+                    animation: dv-float 6s ease-in-out -2s infinite;
+                }
+                .dv-phone .dv-screen {
+                    inset: 1.1em;
+                    border-radius: 2.3em;
+                    display: flex;
+                    flex-direction: column;
+                }
+                .dv-phone .dv-screen::before {
+                    /* dynamic-island style notch */
+                    content: "";
+                    position: absolute;
+                    top: 0.7em;
+                    left: 50%;
+                    width: 6em;
+                    height: 1.6em;
+                    margin-left: -3em;
+                    border-radius: 1em;
+                    background: #111827;
+                    z-index: 2;
+                }
+                .dv-phone-head {
+                    display: flex;
+                    align-items: center;
+                    justify-content: space-between;
+                    padding: 3.2em 1.2em 0.9em;
+                    border-bottom: 0.1em solid var(--ink-200);
+                    font-size: 0.9em;
+                }
+                .dv-phone-head i {
+                    color: var(--ink-600);
+                }
+                .dv-phone-hero {
+                    padding: 1.4em 1.2em;
+                    background: var(--grad-ink);
+                    color: #fff;
+                }
+                .dv-phone-hero b {
+                    display: block;
+                    font-family: var(--font-display);
+                    font-size: 1.7em;
+                    line-height: 1.1;
+                }
+                .dv-phone-hero b span {
+                    color: var(--aqua-300);
+                }
+                .dv-phone-body {
+                    flex: 1;
+                    padding: 1.1em 1.2em;
+                    background: var(--ink-50);
+                    display: flex;
+                    flex-direction: column;
+                    gap: 0.9em;
+                }
+                .dv-phone-item {
+                    display: flex;
+                    align-items: center;
+                    gap: 0.9em;
+                    padding: 0.7em;
+                    background: #fff;
+                    border-radius: 0.9em;
+                    box-shadow: var(--shadow-xs);
+                    font-size: 0.95em;
+                }
+                .dv-phone-item .dv-thumb {
+                    width: 4.6em;
+                    height: 4.6em;
+                    border-radius: 0.6em;
+                    flex: none;
+                }
+                .dv-phone-item small {
+                    display: block;
+                    color: var(--ink-500);
+                }
+                .dv-phone-cta {
+                    margin-top: auto;
+                    justify-content: center;
+                    padding: 0.8em;
+                    font-size: 1.05em;
+                }
+
+                @keyframes dv-float {
+                    0%,
+                    100% {
+                        translate: 0 0;
+                    }
+                    50% {
+                        translate: 0 -0.8em;
+                    }
+                }
+
+                .showcase-actions {
+                    display: flex;
+                    flex-wrap: wrap;
+                    justify-content: center;
+                    gap: 12px;
+                    margin-top: clamp(28px, 4vw, 48px);
+                }
+
+                /* Dark theme: the devices keep their light "screens" (it's a picture of
+                   the site), so the light-mode tokens are pinned on the screens; only the
+                   decorative ring and blobs are toned down. */
+                :root[data-theme="dark"] .dv-screen {
+                    color-scheme: light;
+                    --ink-950: oklch(0.16 0.03 262);
+                    --ink-900: oklch(0.21 0.035 262);
+                    --ink-600: oklch(0.46 0.028 262);
+                    --ink-500: oklch(0.54 0.024 262);
+                    --ink-200: oklch(0.9 0.01 262);
+                    --ink-100: oklch(0.95 0.007 262);
+                    --ink-50: oklch(0.982 0.004 262);
+                    --brand-50: oklch(0.975 0.015 250);
+                    --shadow-xs: 0 1px 2px oklch(0.2 0.03 262 / 0.06);
+                    --shadow-sm: 0 1px 2px oklch(0.2 0.03 262 / 0.05), 0 4px 12px oklch(0.2 0.03 262 / 0.06);
+                    color: var(--ink-900);
+                }
+                :root[data-theme="dark"] .dv-blob.b1 {
+                    opacity: 0.55;
+                }
+                :root[data-theme="dark"] .dv-blob.b3 {
+                    border-color: var(--deep-700);
+                }
+            }
         </style>
         <script type="application/ld+json">
             {
                 "@context": "https://schema.org",
                 "@type": "LocalBusiness",
                 "name": "Swapnil Chemicals",
-                "description": "Manufacturers and marketers of home cleaning products - handcare, dishwash, detergent, tiles cleaner and toilet cleaner.",
+               "description": "Manufacturers and marketers of home cleaning products - handcare, dishwash, detergent, tiles cleaner and toilet cleaner.",
                 "image": "SC Logo.webp",
                 "telephone": ["+919352470085", "+919024598298"],
                 "email": "swapnilchemicals10@gmail.com",
@@ -5775,6 +6497,185 @@
                 </div>
             </section>
 
+            <!-- ============================== Device showcase ============================== -->
+            <!-- Decorative picture of the site on laptop / tablet / phone + printed catalogue.
+                 role="img" makes the whole stage one image to screen readers (its inner text is
+                 presentational), so the mini headings don't pollute the page outline. -->
+            <section id="showcase" class="section showcase" aria-labelledby="showcaseTitle">
+                <div class="container">
+                    <div class="section-head">
+                        <span class="section-eyebrow">Order from anywhere</span>
+                        <h2 class="section-title" id="showcaseTitle">Browse, estimate and order on any device</h2>
+                        <p class="section-lead">
+                            Check our range on your laptop, tablet or phone, then send your order straight to us on
+                            WhatsApp.
+                        </p>
+                    </div>
+
+                    <div class="dv-wrap">
+                        <div
+                            class="dv-stage"
+                            role="img"
+                            aria-label="The Swapnil Chemicals website shown on a laptop, a tablet and a phone, next to a printed product catalogue"
+                        >
+                            <span class="dv-blob b1"></span>
+                            <span class="dv-blob b2"></span>
+                            <span class="dv-blob b3"></span>
+
+                            <!-- Printed catalogue -->
+                            <div class="dv-catalogue">
+                                <div class="dv-logo">
+                                    <img src="SC Logo.webp" alt="" loading="lazy" decoding="async" />
+                                    <span>Swapnil<small>Chemicals</small></span>
+                                </div>
+                                <h3>Product <span>Catalogue</span></h3>
+                                <p>Home cleaning products &middot; Jaipur</p>
+                                <div class="dv-thumb">
+                                    <img src="Handcare.webp" alt="" loading="lazy" decoding="async" />
+                                </div>
+                            </div>
+
+                            <!-- Laptop: desktop site -->
+                            <div class="dv-laptop">
+                                <div class="dv-laptop-lid">
+                                    <div class="dv-screen">
+                                        <div class="dv-site-top">
+                                            <span>GST &middot; MSME &middot; Udyam</span>
+                                            <span>Pan-India supply</span>
+                                            <span>93524 70085</span>
+                                        </div>
+                                        <div class="dv-site-head">
+                                            <div class="dv-logo">
+                                                <img src="SC Logo.webp" alt="" loading="lazy" decoding="async" />
+                                                <span>Swapnil Chemicals<small>Home cleaning products</small></span>
+                                            </div>
+                                            <div class="dv-site-nav">
+                                                <span>Products</span><span>Estimator</span><span>Care guide</span
+                                                ><span>Company</span><span>Contact</span>
+                                            </div>
+                                            <span class="dv-pill is-brand"
+                                                ><i class="fas fa-bag-shopping" aria-hidden="true"></i>Cart</span
+                                            >
+                                        </div>
+                                        <div class="dv-site-hero">
+                                            <div>
+                                                <span class="dv-tag">Since 2020</span>
+                                                <h4>Premium Home <span>Cleaning Solutions</span></h4>
+                                                <p>Handcare, Dishwash, Detergent &amp; more — bulk and retail.</p>
+                                                <div class="dv-actions">
+                                                    <span class="dv-pill is-brand">View products</span>
+                                                    <span class="dv-pill is-ghost">Get bulk pricing</span>
+                                                </div>
+                                            </div>
+                                            <div class="dv-hero-art">
+                                                <div class="dv-thumb">
+                                                    <img src="Handcare.webp" alt="" loading="lazy" decoding="async" />
+                                                </div>
+                                                <div class="dv-thumb">
+                                                    <img src="Dishwash.webp" alt="" loading="lazy" decoding="async" />
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div class="dv-site-grid">
+                                            <div class="dv-card">
+                                                <div class="dv-thumb">
+                                                    <img src="Handcare.webp" alt="" loading="lazy" decoding="async" />
+                                                </div>
+                                                <b>Handcare</b><small>5 &middot; 10 &middot; 35 &middot; 50 Lt</small>
+                                            </div>
+                                            <div class="dv-card">
+                                                <div class="dv-thumb">
+                                                    <img src="Dishwash.webp" alt="" loading="lazy" decoding="async" />
+                                                </div>
+                                                <b>Dishwash</b><small>5 &middot; 10 &middot; 35 &middot; 50 Lt</small>
+                                            </div>
+                                            <div class="dv-card">
+                                                <div class="dv-thumb">
+                                                    <img src="Detergent.webp" alt="" loading="lazy" decoding="async" />
+                                                </div>
+                                                <b>Detergent</b><small>5 &middot; 10 &middot; 35 &middot; 50 Lt</small>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="dv-laptop-base"></div>
+                            </div>
+
+                            <!-- Tablet: featured product -->
+                            <div class="dv-tablet">
+                                <div class="dv-screen">
+                                    <div class="dv-logo">
+                                        <img src="SC Logo.webp" alt="" loading="lazy" decoding="async" />
+                                        <span>Swapnil Chemicals</span>
+                                    </div>
+                                    <div class="dv-tablet-nav">
+                                        <span>Products</span><span>Care guide</span><span>FAQ</span><span>Contact</span>
+                                    </div>
+                                    <div class="dv-thumb dv-feature">
+                                        <img src="Handcare.webp" alt="" loading="lazy" decoding="async" />
+                                    </div>
+                                    <span class="dv-tag">Featured</span>
+                                    <h4>Handcare</h4>
+                                    <p>Premium hand cleaner for effective cleaning and care.</p>
+                                    <div class="dv-tablet-banner">
+                                        <span>Bulk orders<small>5, 10, 35 &amp; 50 Lt packs</small></span>
+                                        <span class="dv-pill is-wa"
+                                            ><i class="fab fa-whatsapp" aria-hidden="true"></i>Enquire</span
+                                        >
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Phone: mobile site -->
+                            <div class="dv-phone">
+                                <div class="dv-screen">
+                                    <div class="dv-phone-head">
+                                        <div class="dv-logo">
+                                            <img src="SC Logo.webp" alt="" loading="lazy" decoding="async" />
+                                            <span>Swapnil<small>Chemicals</small></span>
+                                        </div>
+                                        <i class="fas fa-bars" aria-hidden="true"></i>
+                                    </div>
+                                    <div class="dv-phone-hero">
+                                        <b>Premium <span>Cleaning</span> Solutions</b>
+                                    </div>
+                                    <div class="dv-phone-body">
+                                        <div class="dv-phone-item">
+                                            <div class="dv-thumb">
+                                                <img src="Handcare.webp" alt="" loading="lazy" decoding="async" />
+                                            </div>
+                                            <div><b>Handcare</b><small>High-gloss finish</small></div>
+                                        </div>
+                                        <div class="dv-phone-item">
+                                            <div class="dv-thumb">
+                                                <img src="Dishwash.webp" alt="" loading="lazy" decoding="async" />
+                                            </div>
+                                            <div><b>Dishwash</b><small>Thorough cleaning</small></div>
+                                        </div>
+                                        <span class="dv-pill is-wa dv-phone-cta"
+                                            ><i class="fab fa-whatsapp" aria-hidden="true"></i>Order on WhatsApp</span
+                                        >
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="showcase-actions">
+                        <a href="#products" class="btn btn-primary"
+                            ><i class="fas fa-boxes-stacked" aria-hidden="true"></i>Browse products</a
+                        >
+                        <a
+                            href="https://wa.me/919352470085?text=Hi%2C%20I%20would%20like%20to%20place%20an%20order."
+                            class="btn btn-whatsapp"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            ><i class="fab fa-whatsapp" aria-hidden="true"></i>Order on WhatsApp</a
+                        >
+                    </div>
+                </div>
+            </section>
+
             <!-- ============================== Company ============================== -->
             <section id="business-details" class="section" aria-labelledby="companyTitle">
                 <div class="container">
@@ -5892,7 +6793,7 @@
                             <input
                                 type="search"
                                 id="productSearch"
-                                placeholder="Search e.g. handcare, dishwash…"
+                                placeholder="Search e.g. handcare, dishwash
                                 aria-label="Search products"
                                 autocomplete="off"
                             />
@@ -5905,16 +6806,16 @@
                         <button type="button" class="chip is-active" data-chip-query="" aria-pressed="true">
                             <i class="fas fa-border-all" aria-hidden="true"></i>All products
                         </button>
-                        <!-- <button type="button" class="chip" data-chip-query="polish" aria-pressed="false">
-                            <i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i>Polish
+                        <!-- <button type="button" class="chip" data-chip-query="handcare" aria-pressed="false">
+                            <i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i>Handcare
                         </button>
-                        <button type="button" class="chip" data-chip-query="wash" aria-pressed="false">
-                            <i class="fas fa-soap" aria-hidden="true"></i>Car wash
+                        <button type="button" class="chip" data-chip-query="detergent" aria-pressed="false">
+                            <i class="fas fa-soap" aria-hidden="true"></i>Detergent
                         </button>
-                        <button type="button" class="chip" data-chip-query="cleaner" aria-pressed="false">
-                            <i class="fas fa-spray-can-sparkles" aria-hidden="true"></i>Cleaners
-                        </button>
-                        <button type="button" class="chip" data-chip-query="gun towel" aria-pressed="false">
+                        <button type="button" class="chip" data-chip-query="toliet cleaner" aria-pressed="false">
+                            <i class="fas fa-spray-can-sparkles" aria-hidden="true"></i> Toilet Cleaner
+                        </button> -->
+                        <!-- <button type="button" class="chip" data-chip-query="gun towel" aria-pressed="false">
                             <i class="fas fa-toolbox" aria-hidden="true"></i>Accessories
                         </button> -->
                     </div>
@@ -5983,153 +6884,74 @@
             </section>
 
             <!-- ============================== Care routine (2027) ============================== -->
+            
+            <!-- custom K 05-12-26 -->
+
             <section id="routine" class="section section-alt" aria-labelledby="routineTitle">
-                <div class="container">
-                    <div class="section-head">
-                        <span class="section-eyebrow">Care guide</span>
-                        <h2 class="section-title" id="routineTitle">A complete home-care routine, one range</h2>
-                        <p class="section-lead">
-                            A simple order of work for home — and which of our products fits each
-                            step. Always follow the usage directions on the pack label.
-                        </p>
-                    </div>
-                    <!-- <ol class="routine">
-                        <li class="routine-step">
-                            <span class="feature-icon"><i class="fas fa-soap" aria-hidden="true"></i></span>
-                            <h3>Foam wash</h3>
-                            <p>Cover the body in foam to loosen dust and road grime, then rinse off.</p>
-                            <div class="routine-links">
-                                <button type="button" class="routine-link" data-action="quick-view" data-product-id="3">
-                                    Car Foaming Wash
-                                </button>
-                                <button type="button" class="routine-link" data-action="quick-view" data-product-id="6">
-                                    Foaming Gun
-                                </button>
-                            </div>
-                        </li>
-                        <li class="routine-step">
-                            <span class="feature-icon tone-teal"
-                                ><i class="fas fa-hand-sparkles" aria-hidden="true"></i
-                            ></span>
-                            <h3>Dry gently</h3>
-                            <p>Wipe the car dry with a soft cloth before water can settle and leave marks.</p>
-                            <div class="routine-links">
-                                <button type="button" class="routine-link" data-action="quick-view" data-product-id="7">
-                                    Micro Towel
-                                </button>
-                            </div>
-                        </li>
-                        <li class="routine-step">
-                            <span class="feature-icon tone-violet"
-                                ><i class="fas fa-car-side" aria-hidden="true"></i
-                            ></span>
-                            <h3>Clear the glass</h3>
-                            <p>Clean windscreen, windows and mirrors for clear visibility.</p>
-                            <div class="routine-links">
-                                <button type="button" class="routine-link" data-action="quick-view" data-product-id="5">
-                                    Glass Cleaner
-                                </button>
-                            </div>
-                        </li>
-                        <li class="routine-step">
-                            <span class="feature-icon tone-green"><i class="fas fa-couch" aria-hidden="true"></i></span>
-                            <h3>Refresh the interior</h3>
-                            <p>Clean seats, door panels and other interior surfaces.</p>
-                            <div class="routine-links">
-                                <button type="button" class="routine-link" data-action="quick-view" data-product-id="4">
-                                    Interior Cleaner
-                                </button>
-                            </div>
-                        </li>
-                        <li class="routine-step">
-                            <span class="feature-icon tone-amber"
-                                ><i class="fas fa-gauge-high" aria-hidden="true"></i
-                            ></span>
-                            <h3>Shine the dashboard</h3>
-                            <p>Finish the dashboard and trim with a polish for a clean, shiny look.</p>
-                            <div class="routine-links">
-                                <button type="button" class="routine-link" data-action="quick-view" data-product-id="1">
-                                    Dashboard Polish
-                                </button>
-                            </div>
-                        </li>
-                        <li class="routine-step">
-                            <span class="feature-icon tone-red"
-                                ><i class="fas fa-circle-notch" aria-hidden="true"></i
-                            ></span>
-                            <h3>Dress the tyres</h3>
-                            <p>The final touch — a glossy finish on the tyres before handing the car back.</p>
-                            <div class="routine-links">
-                                <button type="button" class="routine-link" data-action="quick-view" data-product-id="2">
-                                    Tyre Polish
-                                </button>
-                            </div>
-                        </li>
-                    </ol> -->
-                    <ol class="routine">
-    <li class="routine-step">
-        <span class="feature-icon"><i class="fas fa-utensils" aria-hidden="true"></i></span>
-        <h3>Wash the dishes</h3>
-        <p>Cut through grease and food stains on plates, pans and utensils, then rinse well.</p>
-        <div class="routine-links">
-            <button type="button" class="routine-link" data-action="quick-view" data-product-id="2">
-                Dishwash
-            </button>
+    <div class="container">
+        <div class="section-head">
+            <span class="section-eyebrow">Care guide</span>
+            <h2 class="section-title" id="routineTitle">A complete home-cleaning routine, one range</h2>
+            <p class="section-lead">
+                A simple order of work for your home — and which of our products fits each step. Always follow the usage directions on the pack label.
+            </p>
         </div>
-    </li>
-    <li class="routine-step">
-        <span class="feature-icon tone-teal"><i class="fas fa-shirt" aria-hidden="true"></i></span>
-        <h3>Freshen the laundry</h3>
-        <p>Deep clean everyday clothes and leave them fresh, whether by hand or in the machine.</p>
-        <div class="routine-links">
-            <button type="button" class="routine-link" data-action="quick-view" data-product-id="3">
-                Detergent
-            </button>
-        </div>
-    </li>
-    <li class="routine-step">
-        <span class="feature-icon tone-violet"><i class="fas fa-broom" aria-hidden="true"></i></span>
-        <h3>Mop the floors</h3>
-        <p>Remove dirt and stains from tiled floors in the kitchen, hall and bedrooms.</p>
-        <div class="routine-links">
-            <button type="button" class="routine-link" data-action="quick-view" data-product-id="4">
-                Tiles Cleaner
-            </button>
-        </div>
-    </li>
-    <li class="routine-step">
-        <span class="feature-icon tone-green"><i class="fas fa-shower" aria-hidden="true"></i></span>
-        <h3>Scrub bathroom tiles</h3>
-        <p>Clean wall and floor tiles in the bathroom to clear soap marks and grime.</p>
-        <div class="routine-links">
-            <button type="button" class="routine-link" data-action="quick-view" data-product-id="4">
-                Tiles Cleaner
-            </button>
-        </div>
-    </li>
-    <li class="routine-step">
-        <span class="feature-icon tone-amber"><i class="fas fa-toilet" aria-hidden="true"></i></span>
-        <h3>Clean the toilet</h3>
-        <p>Keep the bowl and surfaces hygienic and fresh with a regular toilet cleaning.</p>
-        <div class="routine-links">
-            <button type="button" class="routine-link" data-action="quick-view" data-product-id="5">
-                Toilet Cleaner
-            </button>
-        </div>
-    </li>
-    <li class="routine-step">
-        <span class="feature-icon tone-red"><i class="fas fa-hands-bubbles" aria-hidden="true"></i></span>
-        <h3>Care for your hands</h3>
-        <p>Finish by washing up with a gentle hand cleaner after the household work is done.</p>
-        <div class="routine-links">
-            <button type="button" class="routine-link" data-action="quick-view" data-product-id="1">
-                Handcare
-            </button>
-        </div>
-    </li>
-</ol>
+        <ol class="routine">
+            <li class="routine-step">
+                <span class="feature-icon"><i class="fas fa-utensils" aria-hidden="true"></i></span>
+                <h3>Wash the dishes</h3>
+                <p>Cut through grease and food stains on plates, pans and utensils, then rinse well.</p>
+                <div class="routine-links">
+                    <button type="button" class="routine-link" data-action="quick-view" data-product-id="2">
+                        Dishwash
+                    </button>
                 </div>
-            </section>
+            </li>
+            <li class="routine-step">
+                <span class="feature-icon tone-teal"><i class="fas fa-shirt" aria-hidden="true"></i></span>
+                <h3>Wash the laundry</h3>
+                <p>Deep-clean everyday clothes and linen for a fresh, clean finish.</p>
+                <div class="routine-links">
+                    <button type="button" class="routine-link" data-action="quick-view" data-product-id="3">
+                        Detergent
+                    </button>
+                </div>
+            </li>
+            <li class="routine-step">
+                <span class="feature-icon tone-violet"><i class="fas fa-border-all" aria-hidden="true"></i></span>
+                <h3>Clean the floors</h3>
+                <p>Remove dirt and stains from tiles and floors so they look bright again.</p>
+                <div class="routine-links">
+                    <button type="button" class="routine-link" data-action="quick-view" data-product-id="4">
+                        Tiles Cleaner
+                    </button>
+                </div>
+            </li>
+            <li class="routine-step">
+                <span class="feature-icon tone-green"><i class="fas fa-toilet" aria-hidden="true"></i></span>
+                <h3>Freshen the bathroom</h3>
+                <p>Keep the toilet hygienic and the surfaces fresh and clean.</p>
+                <div class="routine-links">
+                    <button type="button" class="routine-link" data-action="quick-view" data-product-id="5">
+                        Toilet Cleaner
+                    </button>
+                </div>
+            </li>
+            <li class="routine-step">
+                <span class="feature-icon tone-amber"><i class="fas fa-hands-bubbles" aria-hidden="true"></i></span>
+                <h3>Care for your hands</h3>
+                <p>The final step — wash up with a gentle hand cleaner after the chores are done.</p>
+                <div class="routine-links">
+                    <button type="button" class="routine-link" data-action="quick-view" data-product-id="1">
+                        Handcare
+                    </button>
+                </div>
+            </li>
+        </ol>
+    </div>
+</section>
+
+
 
             <!-- ============================== How to order ============================== -->
             <section id="how-to-order" class="section" aria-labelledby="orderTitle">
@@ -6256,8 +7078,7 @@
                             <span class="section-eyebrow">Let's talk</span>
                             <h2 class="section-title" id="contactTitle">Need bulk pricing or a custom order?</h2>
                             <p class="section-lead">
-                                Call, WhatsApp or email us — we'll help you pick the right products and pack sizes for
-                                your workshop or store.
+                                Call, WhatsApp or email us — we'll help you pick the right products and pack sizes for your home.
                             </p>
                             <div class="cta-actions">
                                 <a
@@ -6980,7 +7801,10 @@
 
                 const sourceImg = card ? card.querySelector(".product-image") : null;
                 const cartBtn = document.querySelector(".cart-icon-btn");
-                if (!sourceImg || !cartBtn || prefersReducedMotion()) {
+                // iOS-CRASH-FIX: skip the fly-to-cart clone on phones — it adds a promoted image
+                // layer at the same moment the dialog opens, which tipped iPhones over their memory limit.
+                const isPhone = window.matchMedia("(max-width: 768px), (pointer: coarse)").matches;
+                if (!sourceImg || !cartBtn || isPhone || prefersReducedMotion()) {
                     commitToCart();
                     return;
                 }
@@ -7964,17 +8788,43 @@
             }
 
             const SEARCH_SYNONYMS = {
-                cloth: "towel",
-                rag: "towel",
-                wiper: "towel",
-                shine: "polish",
-                shiner: "polish",
-                spray: "gun",
-                sprayer: "gun",
-                cleaning: "wash",
-                clean: "wash",
-                shampoo: "wash",
-            };
+    // Handcare
+    soap: "hand",
+    handwash: "hand",
+    sanitizer: "hand",
+    sanitiser: "hand",
+    lotion: "hand",
+    // Dishwash
+    utensil: "dish",
+    utensils: "dish",
+    plate: "dish",
+    plates: "dish",
+    vessel: "dish",
+    vessels: "dish",
+    bartan: "dish",
+    grease: "dish",
+    // Detergent
+    laundry: "detergent",
+    clothes: "detergent",
+    cloth: "detergent",
+    washing: "detergent",
+    powder: "detergent",
+    liquid: "detergent",
+    // Tiles Cleaner
+    floor: "tile",
+    floors: "tile",
+    tiles: "tile",
+    marble: "tile",
+    stain: "tile",
+    mop: "tile",
+    // Toilet Cleaner
+    bathroom: "toilet",
+    washroom: "toilet",
+    commode: "toilet",
+    lavatory: "toilet",
+    wc: "toilet",
+    harpic: "toilet",
+};
 
             function levenshteinDistance(a, b) {
                 if (a === b) return 0;
@@ -8433,11 +9283,11 @@
                   <input type="tel" id="${p}-phone" class="enquiry-input" maxlength="16" inputmode="numeric" autocomplete="tel-national" placeholder="10-digit mobile number" aria-describedby="${p}-phone-error ${p}-customer-hint">
               </div>
               <p id="${p}-phone-error" class="enquiry-error text-red-500 text-xs mt-1 hidden" role="alert">Enter a valid 10-digit mobile number</p>
-              <p id="${p}-customer-hint" class="text-xs text-gray-500 mt-1" aria-live="polite">Registered with us? Your workshop name fills in automatically.</p>
+              <p id="${p}-customer-hint" class="text-xs text-gray-500 mt-1" aria-live="polite">Registered with us? Your name fills in automatically.</p>
           </div>
           <div class="enquiry-field-wrap mb-4">
               <div class="flex justify-between items-center mb-1">
-                  <label class="block text-sm font-semibold text-gray-700" for="${p}-workshop">Workshop Name</label>
+                  <label class="block text-sm font-semibold text-gray-700" for="${p}-workshop">Name</label>
                   <button type="button" id="${p}-workshop-edit" class="workshop-change-btn hidden">Edit</button>
               </div>
               <input type="text" id="${p}-workshop" class="enquiry-input" maxlength="120" autocomplete="organization" placeholder="Fills in from your WhatsApp number">
@@ -8516,16 +9366,16 @@
                     const names = results.map((r) => r.name).filter(Boolean);
                     if (!names.length) {
                         if (workshopEl.dataset.source === "khatabook") setWorkshop("", false);
-                        hintEl.textContent = "This number isn't in our records - please type your workshop name below.";
+                        hintEl.textContent = "This number isn't in our records - please type your name below.";
                         return;
                     }
                     setWorkshop(names[0], true);
                     if (names.length > 1) {
                         choiceEl.replaceChildren(...names.map((name) => new Option(name, name)));
                         choiceEl.classList.remove("hidden");
-                        hintEl.textContent = "This number has more than one workshop with us - pick yours below.";
+                        hintEl.textContent = "This number has more than one with us - pick yours below.";
                     } else {
-                        hintEl.textContent = "Workshop name filled in from our customer records.";
+                        hintEl.textContent = "Name filled in from our customer records.";
                     }
                 };
 
@@ -8548,7 +9398,7 @@
                 editBtn.addEventListener("click", () => {
                     hideChoices();
                     setWorkshop(workshopEl.value, false);
-                    hintEl.textContent = "You can now edit the workshop name.";
+                    hintEl.textContent = "You can now edit the name.";
                     workshopEl.focus();
                 });
 
@@ -8715,7 +9565,8 @@
                 const modal = document.getElementById("enquiryModal");
                 if (!modal?.open) return;
                 const doClose = () => modal.close();
-                if (document.startViewTransition && !prefersReducedMotion()) {
+                const isPhone = window.matchMedia("(max-width: 768px), (pointer: coarse)").matches;
+                if (document.startViewTransition && !isPhone && !prefersReducedMotion()) {
                     document.startViewTransition(doClose);
                 } else {
                     doClose();
@@ -9085,7 +9936,7 @@
             // Infinite decorative animations keep the GPU busy even when off-screen; pause them there.
             function initOffscreenAnimationPause() {
                 if (!("IntersectionObserver" in window)) return;
-                const targets = document.querySelectorAll(".hero-gradient, .site-footer");
+                const targets = document.querySelectorAll(".hero-gradient, .showcase, .site-footer");
                 const obs = new IntersectionObserver((entries) =>
                     entries.forEach((entry) => entry.target.classList.toggle("anim-paused", !entry.isIntersecting))
                 );
@@ -9144,12 +9995,9 @@
             }
 
             function initCardReveal() {
-                const cards = document.querySelectorAll(".product-card, .feature-card");
-                if (window.CSS && CSS.supports && CSS.supports("animation-timeline: view()")) {
-                    cards.forEach((c) => c.classList.add("scroll-reveal"));
-                    return;
-                }
-                initScrollAnimations();
+                // SCROLL-FIX: scroll-reveal disabled. Cards are no longer hidden (opacity 0)
+                // until scrolled into view, so content always shows while scrolling.
+                // initScrollAnimations() is kept but intentionally not called.
             }
 
             // Closes the popover mobile menu once a link inside it is chosen.
@@ -9704,7 +10552,7 @@
                     cmdkItems = rankCommands(q);
                     cmdkIndex = 0;
                     if (!cmdkItems.length) {
-                        cmdkList.innerHTML = `<li class="cmdk-empty">Nothing found for “${escapeHtml(q)}”. Try “polish”, “towel” or “GST”.</li>`;
+                        cmdkList.innerHTML = `<li class="cmdk-empty">Nothing found for “${escapeHtml(q)}”. Try “handcare”, “detergent” or “GST”.</li>`;
                         cmdkInput.removeAttribute("aria-activedescendant");
                         return;
                     }
